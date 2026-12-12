@@ -336,19 +336,37 @@
       }
       ditherArt(lum, [INK, GREY, PAPER]);
     }
+    function paintCover(im) {                          // the cover keeps its own colours; a light ink screen sits over the shadows
+      const c = document.createElement("canvas"); c.width = AW; c.height = AH;
+      const x = c.getContext("2d", { willReadFrequently: true });
+      x.drawImage(im, 0, 0, AW, AH);
+      const src = x.getImageData(0, 0, AW, AH).data, img = actx.createImageData(AW, AH), out = img.data, CELL = 2, K = .3;
+      for (let y = 0; y < AH; y++) for (let xx = 0; xx < AW; xx++) {
+        const i = (y * AW + xx) * 4, lum = (src[i] * .2126 + src[i + 1] * .7152 + src[i + 2] * .0722) / 255;
+        const thr = B4[(y / CELL | 0) & 3][(xx / CELL | 0) & 3];
+        const k = (1 - lum) * .55 > thr ? K : 0;        // dots land in the dark half only, so highlights stay clean
+        out[i] = src[i] * (1 - k) + INK[0] * k;
+        out[i + 1] = src[i + 1] * (1 - k) + INK[1] * k;
+        out[i + 2] = src[i + 2] * (1 - k) + INK[2] * k;
+        out[i + 3] = 255;
+      }
+      actx.putImageData(img, 0, 0);
+    }
+    function drawCover(im) {
+      actx.clearRect(0, 0, AW, AH);
+      actx.imageSmoothingQuality = "high";
+      try { paintCover(im); } catch (e) { actx.clearRect(0, 0, AW, AH); actx.drawImage(im, 0, 0, AW, AH); }  // no CORS: plain art
+    }
     function loadArt(url) {
       if (!url || url === artUrl) return; artUrl = url;
-      const im = new Image(); im.crossOrigin = "anonymous";
-      im.onload = () => {
-        try {
-          const c = document.createElement("canvas"); c.width = AW; c.height = AH; const x = c.getContext("2d");
-          x.drawImage(im, 0, 0, AW, AH);
-          const d = x.getImageData(0, 0, AW, AH).data, lum = new Float32Array(AW * AH);
-          for (let i = 0; i < lum.length; i++) lum[i] = (d[i*4] * .2126 + d[i*4+1] * .7152 + d[i*4+2] * .0722) / 255;
-          ditherArt(lum, [INK, RED, PAPER]);
-        } catch (e) { vinyl(); }
+      const attempt = cors => {                        // read the pixels with CORS, retry without it, else the record
+        const im = new Image();
+        if (cors) im.crossOrigin = "anonymous";
+        im.onload = () => drawCover(im);
+        im.onerror = () => cors ? attempt(false) : vinyl();
+        im.src = url;
       };
-      im.onerror = vinyl; im.src = url;
+      attempt(true);
     }
     function idle(label) {
       track = null; artUrl = null; card.classList.remove("playing"); card.removeAttribute("href");
